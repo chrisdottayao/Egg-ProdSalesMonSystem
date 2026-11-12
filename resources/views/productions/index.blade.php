@@ -12,6 +12,71 @@
         <div class="bg-green-50 border-l-4 border-green-500 px-4 py-3 rounded-lg text-sm text-green-800">{{ session('success') }}</div>
     @endif
 
+    {{-- Current Egg Stocks --}}
+    <div class="bg-white rounded-lg shadow-md p-6" id="currentEggStocks">
+        <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+            <div>
+                <h2 class="text-lg font-bold text-gray-800">Current Egg Stocks</h2>
+                <p class="text-xs text-gray-500 mt-1">
+                    Approved grading minus approved sales from <span class="font-semibold text-gray-700">{{ $eggStock['start_date'] }}</span> onward (1 case = 12 trays = 360 pcs; 1 tray = 30 pcs).
+                    @if(auth()->user()->role === 'admin')
+                        <a href="{{ route('settings.index') }}#stock-tracking" class="text-blue-600 hover:underline font-medium ml-1">Change cutoff in Settings</a>
+                    @endif
+                </p>
+            </div>
+            <div class="text-right bg-green-50 border border-green-200 rounded-lg px-4 py-2">
+                <div class="text-xs font-semibold uppercase tracking-wide text-green-700">Total Sellable On-Hand</div>
+                <div class="text-2xl font-bold text-[#2E7D32]">{{ number_format($eggStock['total_on_hand']) }} pcs</div>
+                @if($eggStock['total_on_hand'] > 0)
+                    <div class="text-xs text-green-800 mt-0.5">
+                        {{ number_format($eggStock['breakdown']['cases']) }} {{ \Illuminate\Support\Str::plural('case', $eggStock['breakdown']['cases']) }}
+                        · {{ $eggStock['breakdown']['trays'] }} {{ \Illuminate\Support\Str::plural('tray', $eggStock['breakdown']['trays']) }}
+                        · {{ $eggStock['breakdown']['pieces'] }} {{ \Illuminate\Support\Str::plural('pc', $eggStock['breakdown']['pieces']) }}
+                    </div>
+                @endif
+            </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+            @foreach($eggStock['by_size'] as $size => $item)
+                <div class="rounded-lg border {{ $item['on_hand'] < 0 ? 'border-orange-300 bg-orange-50' : 'border-gray-200 bg-gray-50' }} p-3">
+                    <div class="text-xs font-semibold text-gray-600">{{ $size }}</div>
+                    <div class="text-lg font-bold {{ $item['on_hand'] < 0 ? 'text-orange-700' : 'text-gray-800' }} mt-0.5">
+                        {{ number_format($item['on_hand']) }}
+                    </div>
+                    <div class="text-[11px] text-gray-500 mt-0.5">
+                        @if($item['on_hand'] > 0)
+                            {{ $item['cases'] }}c · {{ $item['trays'] }}t · {{ $item['pieces'] }}p
+                        @else
+                            pcs on hand
+                        @endif
+                    </div>
+                    <div class="text-[11px] text-gray-400 mt-1 border-t border-gray-200 pt-1">
+                        Graded {{ number_format($item['graded']) }} · Sold {{ number_format($item['sold']) }}
+                    </div>
+                </div>
+            @endforeach
+        </div>
+
+        @php $hasLossGrades = collect($eggStock['loss_grades'])->contains(fn ($g) => $g['graded'] > 0 || $g['sold'] > 0); @endphp
+        @if($hasLossGrades)
+            <div class="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+                <span class="font-semibold text-gray-600">Loss / Discount Grades (excluded from sellable stock):</span>
+                @foreach($eggStock['loss_grades'] as $grade)
+                    @if($grade['graded'] > 0 || $grade['sold'] > 0)
+                        <span>
+                            <span class="font-medium text-gray-700">{{ $grade['category'] }}:</span>
+                            {{ number_format($grade['on_hand']) }} pcs
+                            @if($grade['sold'] > 0)
+                                <span class="text-gray-400">(graded {{ number_format($grade['graded']) }}, sold {{ number_format($grade['sold']) }})</span>
+                            @endif
+                        </span>
+                    @endif
+                @endforeach
+            </div>
+        @endif
+    </div>
+
     {{-- Entry Form --}}
     <div class="bg-white rounded-lg shadow-md p-6">
         <form method="POST" action="{{ route('productions.store') }}" class="space-y-4" id="productionStoreForm">

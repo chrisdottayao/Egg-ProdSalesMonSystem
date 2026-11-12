@@ -10,6 +10,7 @@ use App\Models\EggSale;
 use App\Models\HenBatch;
 use App\Models\User;
 use App\Models\WeatherDaily;
+use App\Support\EggStock;
 use App\Support\LatestEntry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -47,9 +48,10 @@ class EggProductionController extends Controller
             ->keyBy(fn ($w) => $w->date->format('Y-m-d'));
 
         $latest = LatestEntry::for(EggProduction::class);
+        $eggStock = EggStock::summary();
 
         return view('productions.index', compact(
-            'productions', 'activeHens', 'weatherByDate', 'latest',
+            'productions', 'activeHens', 'weatherByDate', 'latest', 'eggStock',
             'filterBuildings', 'selectedBuilding', 'buildingRows'
         ));
     }

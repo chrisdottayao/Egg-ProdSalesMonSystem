@@ -57,6 +57,32 @@
         </form>
     </div>
 
+    {{-- Stock tracking cutoff date --}}
+    <div class="bg-white rounded-lg shadow-md p-6" id="stock-tracking">
+        <h2 class="text-lg font-bold text-gray-800 mb-2">Current Egg Stock Tracking Cutoff Date</h2>
+        <p class="text-sm text-gray-500 mb-4">
+            Live on-hand egg stocks on the Production page only count approved egg grading minus approved sales from this date onward,
+            so older historical or synthetic logbook balances do not inflate live inventory. All older records remain untouched for reports and forecasting.
+        </p>
+
+        <form method="POST" action="{{ route('settings.update') }}" class="space-y-4">
+            @csrf
+            @method('PATCH')
+
+            <div class="max-w-xs">
+                <label for="stock_tracking_start_date" class="block text-sm font-semibold text-gray-700 mb-1">Stock Tracking Start Date</label>
+                <input type="date" id="stock_tracking_start_date" name="stock_tracking_start_date"
+                       value="{{ old('stock_tracking_start_date', $stockTrackingStartDate) }}"
+                       class="w-full px-3 py-2 border {{ $errors->has('stock_tracking_start_date') ? 'border-red-400' : 'border-gray-300' }} rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4CAF50]" required />
+                @error('stock_tracking_start_date')<p class="text-red-500 text-xs mt-1">{{ $message }}</p>@enderror
+            </div>
+
+            <button type="submit" class="bg-[#4CAF50] text-white px-6 py-2 rounded-lg hover:bg-green-600 transition-colors font-medium">
+                Save Cutoff Date
+            </button>
+        </form>
+    </div>
+
     {{-- S12: egg prices per size --}}
     <div class="bg-white rounded-lg shadow-md p-6">
         <h2 class="text-lg font-bold text-gray-800 mb-2">Egg Prices per Size (₱ per piece)</h2>

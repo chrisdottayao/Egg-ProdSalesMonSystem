@@ -9,6 +9,7 @@ use App\Models\EggGradingDaily;
 use App\Models\EggProduction;
 use App\Models\HenBatch;
 use App\Services\ProductionRollupService;
+use App\Support\EggPrices;
 use App\Support\ManilaDate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -114,6 +115,7 @@ class DailyEntryController extends Controller
             'date'        => $date,
             'rows'        => $rows,
             'gradingRows' => $gradingRows,
+            'eggPrices'   => EggPrices::all(),
         ]);
     }
 

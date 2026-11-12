@@ -161,4 +161,78 @@ class PendingApprovalsAllTypesTest extends TestCase
         $this->assertSame(950.0, $fresh->amount);
         $this->assertSame(1, ApprovalQueue::count() - 5); // back in the queue
     }
+
+    public function test_pending_grading_rows_are_grouped_by_date_and_entrant_with_batch_approve_and_reject(): void
+    {
+        $p = ['approval_status' => 'pending', 'date' => self::TODAY];
+        $g1 = EggGradingDaily::create($p + ['entered_by' => $this->staff->id, 'category' => 'Small', 'cases' => 1, 'trays' => 0, 'pieces' => 0]);   // 360
+        $g2 = EggGradingDaily::create($p + ['entered_by' => $this->staff->id, 'category' => 'Medium', 'cases' => 2, 'trays' => 0, 'pieces' => 0]);  // 720
+        $g3 = EggGradingDaily::create($p + ['entered_by' => $this->staff->id, 'category' => 'XLarge', 'cases' => 0, 'trays' => 6, 'pieces' => 0]);  // 180
+        $otherGrade = EggGradingDaily::create($p + ['entered_by' => $this->other->id, 'category' => 'Large', 'cases' => 0, 'trays' => 10, 'pieces' => 0]); // 300
+
+        $page = $this->actingAs($this->manager)->get(route('approvals.index'))->assertOk();
+        $page->assertSee('Egg Grading — 3 sizes, 1,260 total pcs')
+            ->assertSee('Small: 360 pcs')
+            ->assertSee('Medium: 720 pcs')
+            ->assertSee('XLarge: 180 pcs')
+            ->assertSee('Egg Grading — 1 size, 300 total pcs')
+            ->assertSee('Approve all for this date');
+
+        // Staff cannot batch-approve or batch-reject
+        $this->actingAs($this->staff)->patch(route('approvals.grading-batch.approve'), [
+            'date' => self::TODAY, 'entered_by' => $this->staff->id,
+        ])->assertForbidden();
+        $this->actingAs($this->staff)->patch(route('approvals.grading-batch.reject'), [
+            'date' => self::TODAY, 'entered_by' => $this->staff->id, 'review_note' => 'x',
+        ])->assertForbidden();
+
+        // Manager batch-approves Sam Staff's 3 sizes in one request
+        $this->actingAs($this->manager)->patch(route('approvals.grading-batch.approve'), [
+            'date' => self::TODAY, 'entered_by' => $this->staff->id,
+        ])->assertRedirect()->assertSessionHas('success', 'Approved egg grading (3 sizes) for ' . self::TODAY . '.');
+
+        foreach ([$g1, $g2, $g3] as $row) {
+            $fresh = EggGradingDaily::withPending()->find($row->id);
+            $this->assertSame('approved', $fresh->approval_status);
+            $this->assertSame($this->manager->id, $fresh->approved_by);
+            $this->assertTrue(AuditLog::where('action', 'approve')->where('model_type', 'EggGradingDaily')->where('model_id', $row->id)->exists());
+        }
+        // Oli Other's row on the same date remains pending
+        $this->assertSame('pending', EggGradingDaily::withPending()->find($otherGrade->id)->approval_status);
+
+        // Manager batch-rejects Oli Other's grading batch (requires review_note)
+        $this->actingAs($this->manager)->patch(route('approvals.grading-batch.reject'), [
+            'date' => self::TODAY, 'entered_by' => $this->other->id, 'review_note' => '',
+        ])->assertSessionHasErrors('review_note');
+
+        $this->actingAs($this->manager)->patch(route('approvals.grading-batch.reject'), [
+            'date' => self::TODAY, 'entered_by' => $this->other->id, 'review_note' => 'Recount Large',
+        ])->assertRedirect()->assertSessionHas('success', 'Rejected egg grading (1 size) for ' . self::TODAY . ' and returned to staff.');
+
+        $rejected = EggGradingDaily::withPending()->find($otherGrade->id);
+        $this->assertSame('rejected', $rejected->approval_status);
+        $this->assertSame('Recount Large', $rejected->review_note);
+        $this->assertTrue(AuditLog::where('action', 'reject')->where('model_type', 'EggGradingDaily')->where('model_id', $otherGrade->id)->exists());
+    }
+
+    public function test_pending_approvals_are_grouped_by_date_with_per_date_approve_all(): void
+    {
+        $this->pendingOfEveryType($this->staff, self::TODAY);
+        $this->travelTo('2026-10-15 02:00:00');
+        $this->pendingOfEveryType($this->other, '2026-10-15');
+
+        $page = $this->actingAs($this->manager)->get(route('approvals.index'))->assertOk();
+        $page->assertSee('data-approval-date="2026-10-14"', false)
+            ->assertSee('data-approval-date="2026-10-15"', false)
+            ->assertSee('Approve all for this date');
+
+        // Approving 2026-10-14 via its date header approves all 6 entries for that date only
+        $this->actingAs($this->manager)->patch(route('approvals.approve-all'), ['date' => self::TODAY])
+            ->assertRedirect()
+            ->assertSessionHas('success', 'Approved 6 entries.');
+
+        $this->assertSame(6, ApprovalQueue::count());
+        $this->assertSame(0, ApprovalQueue::pending(self::TODAY)->count());
+        $this->assertSame(6, ApprovalQueue::pending('2026-10-15')->count());
+    }
 }

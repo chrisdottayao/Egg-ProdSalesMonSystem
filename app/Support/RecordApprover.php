@@ -81,6 +81,18 @@ class RecordApprover
         self::audit('reject', $record, $by, $note);
     }
 
+    /** Reject several records in a single transaction with the same review note. */
+    public static function rejectMany(Collection $records, User $by, string $note): int
+    {
+        DB::transaction(function () use ($records, $by, $note) {
+            foreach ($records as $record) {
+                self::reject($record, $by, $note);
+            }
+        });
+
+        return $records->count();
+    }
+
     private static function audit(string $action, Model $record, User $by, ?string $note): void
     {
         AuditLog::create([

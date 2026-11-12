@@ -10,6 +10,7 @@ use App\Models\EggSale;
 use App\Models\Expense;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -63,6 +64,80 @@ class ApprovalQueue
         }
 
         return $items->sortBy(fn ($i) => $i['record']->date->toDateString())->values();
+    }
+
+    /**
+     * Group pending items by date, collapsing pending EggGradingDaily rows
+     * sharing the same (date, entered_by) into a single reviewable batch while
+     * leaving all other record types as individual rows.
+     *
+     * @param  Collection<int, array{type: string, label: string, record: Model}>  $items
+     * @return Collection<int, array{date: string, date_label: string, pending_count: int, rows: Collection}>
+     */
+    public static function groupByDate(Collection $items): Collection
+    {
+        $categoryOrder = array_flip(EggGradingDaily::CATEGORIES);
+
+        return $items
+            ->groupBy(fn ($i) => $i['record']->date->toDateString())
+            ->map(function (Collection $dayItems, string $date) use ($categoryOrder) {
+                $gradingBuckets = [];
+                $rows = collect();
+
+                foreach ($dayItems as $item) {
+                    if ($item['type'] !== 'grading') {
+                        $rows->push([
+                            'grouped' => false,
+                            'type'    => $item['type'],
+                            'label'   => $item['label'],
+                            'record'  => $item['record'],
+                        ]);
+                        continue;
+                    }
+
+                    $record = $item['record'];
+                    $bucketKey = $record->entered_by !== null ? (string) $record->entered_by : 'null';
+
+                    if (! isset($gradingBuckets[$bucketKey])) {
+                        $gradingBuckets[$bucketKey] = [
+                            'index'   => $rows->count(),
+                            'records' => collect(),
+                        ];
+                        // Reserve the first appearance slot so type ordering stays consistent.
+                        $rows->push(null);
+                    }
+
+                    $gradingBuckets[$bucketKey]['records']->push($record);
+                }
+
+                foreach ($gradingBuckets as $bucket) {
+                    $records = $bucket['records']
+                        ->sortBy(fn (EggGradingDaily $r) => $categoryOrder[$r->category] ?? PHP_INT_MAX)
+                        ->values();
+                    $first = $records->first();
+
+                    $rows->put($bucket['index'], [
+                        'grouped'    => true,
+                        'type'       => 'grading',
+                        'label'      => self::TYPES['grading'][1],
+                        'date'       => $date,
+                        'entered_by' => $first->entered_by,
+                        'entrant'    => self::entrant($first),
+                        'records'    => $records,
+                        'size_count' => $records->count(),
+                        'total_pcs'  => (int) $records->sum('total_pcs'),
+                        'updated_at' => $records->max('updated_at'),
+                    ]);
+                }
+
+                return [
+                    'date'          => $date,
+                    'date_label'    => Carbon::parse($date)->format('D, M d, Y'),
+                    'pending_count' => $dayItems->count(),
+                    'rows'          => $rows->values(),
+                ];
+            })
+            ->values();
     }
 
     public static function count(): int

@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\EggGradingDaily;
 use App\Models\HenBatch;
+use App\Models\Setting;
 use App\Models\User;
+use App\Support\EggPrices;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -110,5 +112,31 @@ class DailyEntryGradingTest extends TestCase
             ->assertSee('id="gradingTotal"', false)
             ->assertSee('id="buildingEggsTotalEcho"', false)
             ->assertSee('id="gradingMatch"', false);
+    }
+
+    public function test_daily_entry_passes_egg_prices_and_renders_estimated_revenue(): void
+    {
+        Setting::set('egg_price_xl', 11.50);
+        Setting::set('egg_price_medium', 7.25);
+        Setting::set('egg_price_broken', 3.00);
+
+        $user = User::factory()->create(['role' => 'staff']);
+        EggGradingDaily::create(['date' => '2026-09-19', 'category' => 'XLarge', 'cases' => 0, 'trays' => 3, 'pieces' => 10]); // 100 pcs * 11.50 = 1150
+        EggGradingDaily::create(['date' => '2026-09-19', 'category' => 'Medium', 'cases' => 0, 'trays' => 6, 'pieces' => 20]); // 200 pcs * 7.25 = 1450
+        EggGradingDaily::create(['date' => '2026-09-19', 'category' => 'Broken', 'cases' => 0, 'trays' => 1, 'pieces' => 20]); // 50 pcs (excluded)
+        EggGradingDaily::create(['date' => '2026-09-19', 'category' => 'TAPON', 'cases' => 0, 'trays' => 0, 'pieces' => 20]);  // 20 pcs (excluded)
+
+        $response = $this->actingAs($user)->get(route('daily-entry.index'))
+            ->assertOk()
+            ->assertViewHas('eggPrices', EggPrices::all());
+
+        $response->assertSee('Estimated Revenue')
+            ->assertSee('id="estimatedRevenue"', false)
+            ->assertSee('₱2,600.00')
+            ->assertSee('data-category="XLarge" data-price="11.5000"', false)
+            ->assertSee('data-category="Medium" data-price="7.2500"', false)
+            ->assertSee('data-category="Broken" data-price="0.0000"', false)
+            ->assertSee('data-category="TAPON" data-price="0.0000"', false)
+            ->assertSee('Uses current Settings egg prices');
     }
 }

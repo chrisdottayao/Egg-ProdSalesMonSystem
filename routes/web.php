@@ -122,6 +122,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:admin,manager')->group(function () {
         Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.index');
         Route::patch('/approvals/approve-all', [ApprovalController::class, 'approveAll'])->name('approvals.approve-all');
+        Route::patch('/approvals/grading-batch/approve', [ApprovalController::class, 'approveGradingBatch'])->name('approvals.grading-batch.approve');
+        Route::patch('/approvals/grading-batch/reject', [ApprovalController::class, 'rejectGradingBatch'])->name('approvals.grading-batch.reject');
         Route::patch('/approvals/{type}/{id}/approve', [ApprovalController::class, 'approve'])->whereNumber('id')->name('approvals.approve');
         Route::patch('/approvals/{type}/{id}/reject', [ApprovalController::class, 'reject'])->whereNumber('id')->name('approvals.reject');
     });

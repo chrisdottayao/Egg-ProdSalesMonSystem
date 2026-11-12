@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Setting;
 use App\Support\EggPrices;
+use App\Support\EggStock;
 use App\Support\Thresholds;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 class SettingsController extends Controller
@@ -26,6 +28,8 @@ class SettingsController extends Controller
         // S12: egg price per size (₱ per piece).
         $eggPrices = EggPrices::all();
 
+        $stockTrackingStartDate = EggStock::startDate();
+
         // Phase 3 item 5: thresholds and their written basis.
         $thresholds = collect(Thresholds::DEFINITIONS)->map(fn ($def, $key) => $def + [
             'key'     => $key,
@@ -34,7 +38,7 @@ class SettingsController extends Controller
             'basis'   => Thresholds::basis($key),
         ])->groupBy('group');
 
-        return view('settings.index', compact('values', 'eggPrices', 'thresholds'));
+        return view('settings.index', compact('values', 'eggPrices', 'stockTrackingStartDate', 'thresholds'));
     }
 
     /**
@@ -46,6 +50,7 @@ class SettingsController extends Controller
         $rules = [
             'feed_price_per_bag_estimate'   => 'sometimes|required|numeric|min:0',
             'pullet_cost_per_head_estimate' => 'sometimes|required|numeric|min:0',
+            'stock_tracking_start_date'     => 'sometimes|required|date',
             'egg_prices'                    => 'sometimes|array',
         ];
         foreach (EggPrices::sizes() as $size) {
@@ -53,12 +58,19 @@ class SettingsController extends Controller
         }
         $validated = $request->validate($rules, [], collect(EggPrices::sizes())->mapWithKeys(
             fn ($size) => ['egg_prices.' . EggPrices::fieldKey($size) => "{$size} price"]
-        )->all());
+        )->all() + ['stock_tracking_start_date' => 'stock tracking start date']);
 
         foreach (self::KEYS as $key) {
             if (array_key_exists($key, $validated)) {
                 Setting::set($key, $validated[$key]);
             }
+        }
+
+        if (array_key_exists('stock_tracking_start_date', $validated)) {
+            Setting::set(
+                EggStock::SETTING_KEY,
+                Carbon::parse($validated['stock_tracking_start_date'])->toDateString()
+            );
         }
 
         // Changing a price only affects what NEW sales default to — saved

@@ -67,9 +67,20 @@
                         {{-- S10/S22: staff type one number per size; cases/trays/pieces are
                              derived (1 case = 360 pcs = 12 trays, 1 tray = 30 pcs) and sent as
                              hidden fields. The server recomputes them from total_pcs anyway. --}}
+                        @php
+                            $sellableGradingCategories = ['No Value', 'No Weight', 'Peewee', 'Small', 'Medium', 'Large', 'XLarge', 'Jumbo'];
+                            $initialEstimatedRevenue = 0.0;
+                        @endphp
                         @foreach($gradingRows as $row)
-                            @php $cat = $row['category']; $ro = $row['locked'] ? 'readonly style="background:#f3f4f6;color:#4b5563" title="Approved — ask a manager or admin to correct it"' : ''; @endphp
-                            <tr class="border-b last:border-0 grading-row">
+                            @php
+                                $cat = $row['category'];
+                                $ro = $row['locked'] ? 'readonly style="background:#f3f4f6;color:#4b5563" title="Approved — ask a manager or admin to correct it"' : '';
+                                $priceKey = $cat === 'XLarge' ? 'XL' : $cat;
+                                $sellablePrice = in_array($cat, $sellableGradingCategories, true) ? (float) ($eggPrices[$priceKey] ?? 0) : 0.0;
+                                $initialPcs = max(0, (int) old("grading.{$cat}.total_pcs", $row['total_pcs'] ?? 0));
+                                $initialEstimatedRevenue += $initialPcs * $sellablePrice;
+                            @endphp
+                            <tr class="border-b last:border-0 grading-row" data-category="{{ $cat }}" data-price="{{ number_format($sellablePrice, 4, '.', '') }}">
                                 <td class="py-1 px-1 font-medium text-gray-700">{{ $cat }}
                                     @if($row['locked'])<span class="ml-1 text-xs font-normal text-green-700" title="Approved — ask a manager or admin to correct it">🔒</span>
                                     @elseif(in_array($row['status'], ['pending', 'rejected'], true))<div><x-approval-status :status="$row['status']" :note="$row['review_note']" /></div>@endif
@@ -92,7 +103,7 @@
                 <p class="text-xs text-gray-500 mt-3">Type the total pieces for each size. Cases and trays are computed automatically (1 case = 12 trays = 360 pcs; 1 tray = 30 pcs). Sizes left blank or 0 are not saved.</p>
             </div>
 
-            <aside class="lg:col-span-1 lg:sticky lg:top-4 rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-3 text-sm">
+            <aside id="gradingAside" data-egg-prices='@json($eggPrices)' class="lg:col-span-1 lg:sticky lg:top-4 rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-3 text-sm">
                 <div class="flex items-baseline justify-between gap-2">
                     <span class="text-gray-600">Grading total</span>
                     <span id="gradingTotal" class="text-xl font-bold text-[#4CAF50]">0</span>
@@ -101,6 +112,13 @@
                     <span class="text-gray-600">Eggs House total</span>
                     <span id="buildingEggsTotalEcho" class="text-xl font-bold text-gray-700">0</span>
                 </div>
+                <div class="flex items-baseline justify-between gap-2 border-t border-gray-200 pt-3">
+                    <span class="text-gray-600">Estimated Revenue</span>
+                    <span id="estimatedRevenue" class="text-xl font-bold text-[#2E7D32]">₱{{ number_format($initialEstimatedRevenue, 2) }}</span>
+                </div>
+                <p class="text-[11px] text-gray-500 leading-relaxed">
+                    Uses current Settings egg prices for sellable grades (No Value, No Weight, Peewee–Jumbo, with XLarge priced as XL). Excludes Broken, Dirty, Waste, TAPON, and utility/feed expenses.
+                </p>
                 <div id="gradingMatch" class="rounded px-2 py-1 text-xs font-semibold bg-gray-100 text-gray-500">—</div>
                 <p class="text-xs text-gray-500 border-t border-gray-200 pt-3">Farm-level grading output by category — no building column, since grading happens once for the whole farm at the egg room. The grading total is compared against the Eggs House total from the Buildings table below.</p>
             </aside>
@@ -463,8 +481,18 @@
 
     function recomputeGradingTotal() {
         let total = 0;
-        gradingRows.forEach(row => { total += recomputeGradingRow(row); });
+        let revenue = 0;
+        gradingRows.forEach(row => {
+            const pcs = recomputeGradingRow(row);
+            const price = parseFloat(row.dataset.price) || 0;
+            total += pcs;
+            revenue += pcs * price;
+        });
         document.getElementById('gradingTotal').textContent = total.toLocaleString();
+        const revEl = document.getElementById('estimatedRevenue');
+        if (revEl) {
+            revEl.textContent = '₱' + revenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
         gradingTotal = total;
         updateGradingMatch();
     }
