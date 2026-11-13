@@ -59,4 +59,49 @@ class EggPrices
             $size => (float) ($saved[self::settingKey($size)] ?? config("egg_prices.defaults.{$size}")),
         ])->all();
     }
+
+    /**
+     * Resolves the price for a size on a given historical date.
+     * If an admin changed the price after $date, the audit log's 'old' value before that change is used.
+     */
+    public static function priceForDate(mixed $date, string $size): float
+    {
+        $current = self::for($size) ?? (float) config("egg_prices.defaults.{$size}", 9.0);
+        if (! $date) {
+            return $current;
+        }
+
+        try {
+            $endOfDay = \Illuminate\Support\Carbon::parse($date)->endOfDay();
+        } catch (\Throwable) {
+            return $current;
+        }
+
+        $key = self::settingKey($size);
+        $settingId = Setting::where('key', $key)->value('id');
+
+        if ($settingId) {
+            $audit = \App\Models\AuditLog::where('model_type', 'Setting')
+                ->where('model_id', $settingId)
+                ->where('action', 'update')
+                ->where('created_at', '>', $endOfDay)
+                ->orderBy('created_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->first();
+
+            if ($audit && isset($audit->details['changes']['value']['old'])) {
+                return (float) $audit->details['changes']['value']['old'];
+            }
+        }
+
+        return $current;
+    }
+
+    /** @return array<string, float> size => price on $date */
+    public static function allForDate(mixed $date): array
+    {
+        return collect(self::sizes())->mapWithKeys(fn ($size) => [
+            $size => self::priceForDate($date, $size),
+        ])->all();
+    }
 }

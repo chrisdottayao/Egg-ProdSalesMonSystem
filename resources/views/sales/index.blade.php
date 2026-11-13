@@ -9,6 +9,17 @@
 
     {{-- Entry Form --}}
     <div class="bg-white rounded-lg shadow-md p-6">
+        @if($errors->any())
+            <div class="bg-red-50 border-l-4 border-red-500 px-4 py-3 rounded-lg text-sm text-red-800 mb-4">
+                <p class="font-semibold mb-1">Please fix the following:</p>
+                <ul class="list-disc list-inside space-y-0.5">
+                    @foreach($errors->all() as $error)
+                        <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
         <form method="POST" action="{{ route('sales.store') }}" class="space-y-4" id="salesForm">
             @csrf
             <x-sold-gt-produced-confirm />
@@ -18,6 +29,7 @@
                     <label class="block text-sm font-semibold text-gray-700 mb-2">Date</label>
                     <input type="date" name="date" id="saleDate" value="{{ \App\Support\ManilaDate::todayString() }}" min="{{ \App\Support\ManilaDate::todayString() }}" max="{{ \App\Support\ManilaDate::todayString() }}" readonly title="Entries can only be recorded for today"
                         class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4CAF50]" required />
+                    @error('date')<p class="text-red-500 text-sm mt-1">{{ $message }}</p>@enderror
                     <p class="text-xs text-gray-500 mt-1" id="producedHint"></p>
                 </div>
 

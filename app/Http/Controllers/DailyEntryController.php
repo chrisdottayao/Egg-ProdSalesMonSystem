@@ -100,22 +100,48 @@ class DailyEntryController extends Controller
 
         $existingGrading = EggGradingDaily::withPending()->whereDate('date', $date)->get()->keyBy('category');
 
-        $gradingRows = collect(EggGradingDaily::CATEGORIES)->map(function (string $category) use ($existingGrading) {
+        $isPast = ManilaDate::isPast($date);
+        $historicalPrices = $isPast ? EggPrices::allForDate($date) : null;
+        $currentPrices = EggPrices::all();
+        $sellableGradingCategories = ['No Value', 'No Weight', 'Peewee', 'Small', 'Medium', 'Large', 'XLarge', 'Jumbo'];
+
+        $gradingRows = collect(EggGradingDaily::CATEGORIES)->map(function (string $category) use ($existingGrading, $isPast, $historicalPrices, $currentPrices, $sellableGradingCategories) {
             $existing = $existingGrading->get($category);
+            $priceKey = $category === 'XLarge' ? 'XL' : $category;
+
+            $unitPrice = match (true) {
+                $existing?->unit_price !== null => (float) $existing->unit_price,
+                $isPast => in_array($category, $sellableGradingCategories, true) ? (float) ($historicalPrices[$priceKey] ?? 0) : 0.0,
+                default => in_array($category, $sellableGradingCategories, true) ? (float) ($currentPrices[$priceKey] ?? 0) : 0.0,
+            };
+
             return [
-                'category'  => $category,
-                'total_pcs' => $existing->total_pcs ?? null,
-                'status'    => $existing?->approval_status,
-                'review_note' => $existing?->review_note,
-                'locked'    => $existing !== null && ! $this->staffMayChange($existing),
+                'category'          => $category,
+                'total_pcs'         => $existing->total_pcs ?? null,
+                'unit_price'        => $unitPrice,
+                'estimated_revenue' => $existing?->estimated_revenue ?? ($existing ? round(($existing->total_pcs ?? 0) * $unitPrice, 2) : null),
+                'status'            => $existing?->approval_status,
+                'review_note'       => $existing?->review_note,
+                'locked'            => $existing !== null && ! $this->staffMayChange($existing),
             ];
         });
 
+        $initialEstimatedRevenue = 0.0;
+        foreach ($gradingRows as $r) {
+            $pcs = max(0, (int) old("grading.{$r['category']}.total_pcs", $r['total_pcs'] ?? 0));
+            $initialEstimatedRevenue += $pcs * (float) $r['unit_price'];
+        }
+
+        $effectivePrices = $isPast ? $historicalPrices : $currentPrices;
+
         return view('daily-entry.index', [
-            'date'        => $date,
-            'rows'        => $rows,
-            'gradingRows' => $gradingRows,
-            'eggPrices'   => EggPrices::all(),
+            'date'                    => $date,
+            'isPast'                  => $isPast,
+            'rows'                    => $rows,
+            'gradingRows'             => $gradingRows,
+            'eggPrices'               => $currentPrices,
+            'effectivePrices'         => $effectivePrices,
+            'initialEstimatedRevenue' => $initialEstimatedRevenue,
         ]);
     }
 
@@ -159,6 +185,19 @@ class DailyEntryController extends Controller
         $validated = $request->validate($baseRules);
 
         $date = Carbon::parse($validated['date'])->format('Y-m-d');
+
+        if (! $request->user()->canManageRecords()) {
+            $submissionCount = AuditLog::where('user_id', $request->user()->id)
+                ->where('action', 'manual_entry')
+                ->where('model_type', 'BuildingDailyManualEntry')
+                ->get()
+                ->filter(fn ($log) => ($log->details['date'] ?? null) === $date)
+                ->count();
+
+            if ($submissionCount >= 3) {
+                return back()->withInput()->withErrors(['date' => 'You have reached the maximum limit of 3 Daily Entry submissions for today.']);
+            }
+        }
 
         // Only hen_batch_ids that actually belong to an active, numbered, tracked,
         // not-ended building — a stale hidden input can't be used to write an
@@ -305,6 +344,10 @@ class DailyEntryController extends Controller
 
             $gradingFields = EggGradingDaily::entryFieldsFor($request->user());
             $gradingSaved = 0;
+            $sellableCategories = ['No Value', 'No Weight', 'Peewee', 'Small', 'Medium', 'Large', 'XLarge', 'Jumbo'];
+            $currentPrices = EggPrices::all();
+            $totalEstimatedRevenue = 0.0;
+
             foreach ($validated['grading'] ?? [] as $category => $row) {
                 if (! in_array($category, EggGradingDaily::CATEGORIES, true)) {
                     continue;
@@ -326,6 +369,9 @@ class DailyEntryController extends Controller
                     if ((int) $existingGrade->total_pcs !== max(0, $totalPcs)) {
                         $this->denyStaffChange($existingGrade);
                     }
+                    if ($existingGrade->estimated_revenue !== null) {
+                        $totalEstimatedRevenue += (float) $existingGrade->estimated_revenue;
+                    }
                     continue;
                 }
 
@@ -336,13 +382,20 @@ class DailyEntryController extends Controller
                     continue;
                 }
 
+                $priceKey = $category === 'XLarge' ? 'XL' : $category;
+                $unitPrice = in_array($category, $sellableCategories, true) ? (float) ($currentPrices[$priceKey] ?? 0) : 0.0;
+                $estimatedRevenue = round($totalPcs * $unitPrice, 2);
+                $totalEstimatedRevenue += $estimatedRevenue;
+
                 // (date, category) is unique whatever the status: update the row
                 // found above (withPending, whereDate) or add a new one.
                 ($existingGrade ?? new EggGradingDaily(['date' => $date, 'category' => $category]))->fill(
                     $gradingFields + [
-                        'cases'  => intdiv($totalPcs, self::PCS_PER_CASE),
-                        'trays'  => intdiv($totalPcs % self::PCS_PER_CASE, self::PCS_PER_TRAY),
-                        'pieces' => $totalPcs % self::PCS_PER_TRAY,
+                        'cases'             => intdiv($totalPcs, self::PCS_PER_CASE),
+                        'trays'             => intdiv($totalPcs % self::PCS_PER_CASE, self::PCS_PER_TRAY),
+                        'pieces'            => $totalPcs % self::PCS_PER_TRAY,
+                        'unit_price'        => $unitPrice,
+                        'estimated_revenue' => $estimatedRevenue,
                     ]
                 )->save();
 
@@ -379,6 +432,7 @@ class DailyEntryController extends Controller
                     'buildings_culled'   => $culledLabels,
                     'culls_pending'      => $pendingCullLabels,
                     'grading_saved'      => $gradingSaved,
+                    'estimated_revenue'  => $totalEstimatedRevenue,
                     'status'             => ($buildingsSaved || $gradingSaved) ? $approval['approval_status'] : null,
                     'entries'            => collect($savedValues)->mapWithKeys(fn ($v, $id) => [HenBatch::find($id)?->display_label ?? "#{$id}" => $v])->all(),
                 ],

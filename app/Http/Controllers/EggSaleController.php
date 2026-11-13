@@ -70,6 +70,17 @@ class EggSaleController extends Controller
             'notes'          => 'nullable|string',
         ]);
 
+        if (! $request->user()->canManageRecords()) {
+            $existingCount = EggSale::withPending()
+                ->where('entered_by', $request->user()->id)
+                ->whereDate('date', $validated['date'])
+                ->count();
+
+            if ($existingCount >= 3) {
+                return back()->withInput()->withErrors(['date' => 'You have reached the maximum limit of 3 sales entries for today.']);
+            }
+        }
+
         // S13: a blank price takes the admin-set price for that size.
         $validated['price_per_unit'] = EggPrices::priceOrDefault($validated['price_per_unit'] ?? null, $validated['egg_size']);
         if ($validated['price_per_unit'] === null) {

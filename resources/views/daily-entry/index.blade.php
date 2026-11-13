@@ -69,16 +69,12 @@
                              hidden fields. The server recomputes them from total_pcs anyway. --}}
                         @php
                             $sellableGradingCategories = ['No Value', 'No Weight', 'Peewee', 'Small', 'Medium', 'Large', 'XLarge', 'Jumbo'];
-                            $initialEstimatedRevenue = 0.0;
                         @endphp
                         @foreach($gradingRows as $row)
                             @php
                                 $cat = $row['category'];
                                 $ro = $row['locked'] ? 'readonly style="background:#f3f4f6;color:#4b5563" title="Approved — ask a manager or admin to correct it"' : '';
-                                $priceKey = $cat === 'XLarge' ? 'XL' : $cat;
-                                $sellablePrice = in_array($cat, $sellableGradingCategories, true) ? (float) ($eggPrices[$priceKey] ?? 0) : 0.0;
-                                $initialPcs = max(0, (int) old("grading.{$cat}.total_pcs", $row['total_pcs'] ?? 0));
-                                $initialEstimatedRevenue += $initialPcs * $sellablePrice;
+                                $sellablePrice = (float) ($row['unit_price'] ?? 0.0);
                             @endphp
                             <tr class="border-b last:border-0 grading-row" data-category="{{ $cat }}" data-price="{{ number_format($sellablePrice, 4, '.', '') }}">
                                 <td class="py-1 px-1 font-medium text-gray-700">{{ $cat }}
@@ -103,7 +99,7 @@
                 <p class="text-xs text-gray-500 mt-3">Type the total pieces for each size. Cases and trays are computed automatically (1 case = 12 trays = 360 pcs; 1 tray = 30 pcs). Sizes left blank or 0 are not saved.</p>
             </div>
 
-            <aside id="gradingAside" data-egg-prices='@json($eggPrices)' class="lg:col-span-1 lg:sticky lg:top-4 rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-3 text-sm">
+            <aside id="gradingAside" data-egg-prices='@json($effectivePrices ?? $eggPrices)' class="lg:col-span-1 lg:sticky lg:top-4 rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-3 text-sm">
                 <div class="flex items-baseline justify-between gap-2">
                     <span class="text-gray-600">Grading total</span>
                     <span id="gradingTotal" class="text-xl font-bold text-[#4CAF50]">0</span>
@@ -117,7 +113,11 @@
                     <span id="estimatedRevenue" class="text-xl font-bold text-[#2E7D32]">₱{{ number_format($initialEstimatedRevenue, 2) }}</span>
                 </div>
                 <p class="text-[11px] text-gray-500 leading-relaxed">
-                    Uses current Settings egg prices for sellable grades (No Value, No Weight, Peewee–Jumbo, with XLarge priced as XL). Excludes Broken, Dirty, Waste, TAPON, and utility/feed expenses.
+                    @if(!empty($isPast))
+                        Uses original egg prices from {{ $date->format('M d, Y') }} (snapshot). Excludes Broken, Dirty, Waste, TAPON, and utility/feed expenses.
+                    @else
+                        Uses current Settings egg prices for sellable grades (No Value, No Weight, Peewee–Jumbo, with XLarge priced as XL). Excludes Broken, Dirty, Waste, TAPON, and utility/feed expenses.
+                    @endif
                 </p>
                 <div id="gradingMatch" class="rounded px-2 py-1 text-xs font-semibold bg-gray-100 text-gray-500">—</div>
                 <p class="text-xs text-gray-500 border-t border-gray-200 pt-3">Farm-level grading output by category — no building column, since grading happens once for the whole farm at the egg room. The grading total is compared against the Eggs House total from the Buildings table below.</p>

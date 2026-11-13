@@ -79,6 +79,17 @@
 
     {{-- Entry Form --}}
     <div class="bg-white rounded-lg shadow-md p-6">
+        @if($errors->any())
+            <div class="bg-red-50 border-l-4 border-red-500 px-4 py-3 rounded-lg text-sm text-red-800 mb-4">
+                <p class="font-semibold mb-1">Please fix the following:</p>
+                <ul class="list-disc list-inside space-y-0.5">
+                    @foreach($errors->all() as $error)
+                        <li>{{ $error }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
         <form method="POST" action="{{ route('productions.store') }}" class="space-y-4" id="productionStoreForm">
             @csrf
 

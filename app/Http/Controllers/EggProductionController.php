@@ -107,6 +107,17 @@ class EggProductionController extends Controller
         $validated['spoilage_count'] = $validated['spoilage_count'] ?? 0;
         $validated['user_id'] = auth()->id();
 
+        if (! $request->user()->canManageRecords()) {
+            $existingCount = EggProduction::withPending()
+                ->where('user_id', $request->user()->id)
+                ->whereDate('date', $validated['date'])
+                ->count();
+
+            if ($existingCount >= 3) {
+                return back()->withInput()->withErrors(['date' => 'You have reached the maximum limit of 3 production entries for today.']);
+            }
+        }
+
         // Phase 3B item 2: staff entries (including offline replays) wait for review.
         $production = EggProduction::create($validated + EggProduction::approvalFieldsFor($request->user()));
 

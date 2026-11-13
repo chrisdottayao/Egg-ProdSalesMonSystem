@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\HasApproval;
+use App\Support\EggPrices;
 use Illuminate\Database\Eloquent\Model;
 
 class EggGradingDaily extends Model
@@ -33,10 +34,14 @@ class EggGradingDaily extends Model
         'trays',
         'pieces',
         'total_pcs',
+        'unit_price',
+        'estimated_revenue',
     ];
 
     protected $casts = [
-        'date' => 'date',
+        'date'              => 'date',
+        'unit_price'        => 'decimal:2',
+        'estimated_revenue' => 'decimal:2',
     ];
 
     protected static function booted()
@@ -45,6 +50,18 @@ class EggGradingDaily extends Model
             $model->total_pcs = ($model->cases * self::PIECES_PER_CASE)
                 + ($model->trays * self::PIECES_PER_TRAY)
                 + $model->pieces;
+
+            $sellable = ['No Value', 'No Weight', 'Peewee', 'Small', 'Medium', 'Large', 'XLarge', 'Jumbo'];
+            if (in_array($model->category, $sellable, true)) {
+                $priceKey = $model->category === 'XLarge' ? 'XL' : $model->category;
+                if ($model->unit_price === null) {
+                    $model->unit_price = EggPrices::priceForDate($model->date, $priceKey);
+                }
+                $model->estimated_revenue = round($model->total_pcs * (float) $model->unit_price, 2);
+            } else {
+                $model->unit_price ??= 0.0;
+                $model->estimated_revenue = 0.0;
+            }
         });
     }
 }
