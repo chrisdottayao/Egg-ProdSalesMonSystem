@@ -231,28 +231,44 @@
         {{-- Anomaly Alerts — farm-wide (AnomalyAlert has no per-building
         attribution; computed from farm-wide totals, see DashboardController's
         detection methods). Visible to every role, unchanged from before 3L. --}}
-        <div class="mb-6">
-            <div class="flex items-center justify-between mb-3">
-                <h3 class="text-sm font-bold text-gray-800">Anomaly Alerts</h3>
-                @if($anomalyAlerts->where('status','unreviewed')->count() > 0)
-                    <span class="text-xs bg-red-100 text-red-700 font-semibold px-2 py-1 rounded-full">
-                        {{ $anomalyAlerts->where('status','unreviewed')->count() }} unreviewed
-                    </span>
+        @php
+            $activeAlerts   = $anomalyAlerts->where('status', '!=', 'resolved');
+            $resolvedAlerts = $anomalyAlerts->where('status', 'resolved');
+        @endphp
+        <div class="mb-6" x-data="{ showResolved: false }">
+            <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+                <div class="flex items-center gap-2">
+                    <h3 class="text-sm font-bold text-gray-800">Anomaly Alerts</h3>
+                    @if($activeAlerts->where('status', 'unreviewed')->count() > 0)
+                        <span class="text-xs bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">
+                            {{ $activeAlerts->where('status', 'unreviewed')->count() }} unreviewed
+                        </span>
+                    @endif
+                </div>
+
+                @if($resolvedAlerts->isNotEmpty())
+                    <button type="button" @click="showResolved = !showResolved"
+                            class="text-xs text-gray-500 hover:text-gray-800 flex items-center gap-1 font-medium bg-gray-100 hover:bg-gray-200 px-2.5 py-1 rounded transition-colors">
+                        <span x-text="showResolved ? 'Hide Resolved' : 'Show Resolved (' + {{ $resolvedAlerts->count() }} + ')'"></span>
+                        <svg class="w-3.5 h-3.5 transform transition-transform" :class="showResolved ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+                    </button>
                 @endif
             </div>
 
-            @if($anomalyAlerts->count() > 0)
+            @if($activeAlerts->isNotEmpty() || $resolvedAlerts->isNotEmpty())
                 <div class="space-y-2">
-                    @foreach($anomalyAlerts as $alert)
+                    {{-- Active / Unresolved Alerts --}}
+                    @forelse($activeAlerts as $alert)
                         @php
-                            $isHigh     = $alert->severity === 'high';
-                            $isResolved = $alert->status   === 'resolved';
-                            $bgClass    = $isResolved ? 'bg-gray-50 border-gray-300' : ($isHigh ? 'bg-red-50 border-red-500' : 'bg-orange-50 border-orange-400');
-                            $textClass  = $isHigh ? 'text-red-900' : 'text-orange-900';
-                            $iconClass  = $isHigh ? 'text-red-600' : 'text-orange-500';
-                            $devClass   = $isHigh ? 'text-red-700' : 'text-orange-700';
+                            $isHigh    = $alert->severity === 'high';
+                            $bgClass   = $isHigh ? 'bg-red-50 border-red-500' : 'bg-orange-50 border-orange-400';
+                            $textClass = $isHigh ? 'text-red-900' : 'text-orange-900';
+                            $iconClass = $isHigh ? 'text-red-600' : 'text-orange-500';
+                            $devClass  = $isHigh ? 'text-red-700' : 'text-orange-700';
                         @endphp
-                        <div class="flex items-center gap-3 px-3 py-2 rounded-lg border-l-4 {{ $bgClass }} {{ $isResolved ? 'opacity-60' : '' }}">
+                        <div class="flex items-center gap-3 px-3 py-2 rounded-lg border-l-4 {{ $bgClass }}">
                             <svg class="w-4 h-4 {{ $iconClass }} flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                             <div class="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                                 <span class="font-semibold {{ $textClass }}">{{ $alert->type }}</span>
@@ -260,17 +276,12 @@
                                 <span class="text-gray-600">{{ $alert->description }}</span>
                                 <span class="font-semibold {{ $devClass }}">{{ $alert->deviation_pct }}%</span>
                                 <span class="px-2 py-0.5 rounded-full font-semibold
-                                    {{ $alert->status === 'resolved'   ? 'bg-green-100 text-green-700' :
-                                       ($alert->status === 'reviewed'  ? 'bg-blue-100 text-blue-700'  :
-                                                                         'bg-red-100 text-red-700') }}">
+                                    {{ $alert->status === 'reviewed' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700' }}">
                                     {{ ucfirst($alert->status) }}
                                 </span>
-                                @if($isResolved && $alert->resolver)
-                                    <span class="text-gray-400">Resolved by {{ $alert->resolver->name }} on {{ $alert->resolved_at->format('M d, Y') }}</span>
-                                @endif
                             </div>
 
-                            @if(in_array(auth()->user()->role, ['admin','manager']) && $alert->status !== 'resolved')
+                            @if(in_array(auth()->user()->role, ['admin','manager']))
                                 <div class="flex gap-1 flex-shrink-0">
                                     @if($alert->status === 'unreviewed')
                                         <form method="POST" action="{{ route('alerts.reviewed', $alert) }}">
@@ -285,7 +296,34 @@
                                 </div>
                             @endif
                         </div>
-                    @endforeach
+                    @empty
+                        <div class="px-4 py-3 bg-green-50 border border-green-200 rounded-lg text-xs text-green-800 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-green-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                            <span>All recent anomaly alerts have been resolved.</span>
+                        </div>
+                    @endforelse
+
+                    {{-- Resolved Alerts (Hidden by default, expandable on demand) --}}
+                    @if($resolvedAlerts->isNotEmpty())
+                        <div x-show="showResolved" x-cloak class="space-y-2 pt-2 border-t border-gray-100">
+                            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider">Resolved Alerts (Archive)</p>
+                            @foreach($resolvedAlerts as $alert)
+                                <div class="flex items-center gap-3 px-3 py-2 rounded-lg border-l-4 bg-gray-50 border-gray-300 opacity-75">
+                                    <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                                    <div class="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                                        <span class="font-semibold text-gray-700">{{ $alert->type }}</span>
+                                        <span class="text-gray-400">{{ $alert->alert_date->format('M d, Y') }}</span>
+                                        <span class="text-gray-600">{{ $alert->description }}</span>
+                                        <span class="font-semibold text-gray-600">{{ $alert->deviation_pct }}%</span>
+                                        <span class="px-2 py-0.5 rounded-full font-semibold bg-green-100 text-green-700">Resolved</span>
+                                        @if($alert->resolver)
+                                            <span class="text-gray-400">Resolved by {{ $alert->resolver->name }} on {{ $alert->resolved_at?->format('M d, Y') }}</span>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             @else
                 <p class="text-sm text-gray-400 italic">No anomalies detected in the last 14 days.</p>

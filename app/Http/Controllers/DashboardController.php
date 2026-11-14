@@ -87,7 +87,8 @@ class DashboardController extends Controller
         $this->detectAnomalies();
 
         // Load stored alerts (last 14 days, unreviewed first)
-        $anomalyAlerts = AnomalyAlert::where('alert_date', '>=', Carbon::today()->subDays(14))
+        $anomalyAlerts = AnomalyAlert::with('resolver')
+            ->where('alert_date', '>=', Carbon::today()->subDays(14))
             ->orderByRaw("FIELD(status,'unreviewed','reviewed','resolved')")
             ->orderBy('alert_date', 'desc')
             ->get();
