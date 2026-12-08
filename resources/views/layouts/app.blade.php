@@ -52,11 +52,15 @@
                         {{ strtoupper(substr(Auth::user()->name, 0, 1)) }}
                     </div>
                     <span class="hidden sm:block text-sm font-medium text-gray-700">{{ Auth::user()->name }}</span>
+                    <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">
+                        {{ ucfirst(Auth::user()->role) }}
+                    </span>
                     <svg class="w-4 h-4 text-gray-500" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>
                 </button>
-                <div x-show="open" @click.outside="open = false" class="absolute right-0 mt-1 w-44 bg-white border border-gray-200 rounded-lg shadow-lg z-50 overflow-hidden">
-                    <div class="px-3 py-2 text-xs text-gray-400 font-semibold uppercase border-b">
-                        {{ ucfirst(Auth::user()->role) }}
+                <div x-show="open" x-cloak @click.outside="open = false" class="absolute right-0 mt-1 w-48 bg-white border border-gray-200 rounded-lg shadow-lg z-50 overflow-hidden">
+                    <div class="px-3 py-2 border-b flex items-center gap-2">
+                        <div class="w-2 h-2 bg-green-400 rounded-full flex-shrink-0"></div>
+                        <span class="text-xs text-gray-500">Logged in as <span class="font-semibold text-gray-700">{{ ucfirst(Auth::user()->role) }}</span></span>
                     </div>
                     <a href="{{ route('profile.edit') }}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Profile</a>
                     <form method="POST" action="{{ route('logout') }}">
@@ -152,13 +156,6 @@
             @endif
 
         </nav>
-
-        <div class="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-100">
-            <div class="flex items-center gap-2 px-2">
-                <div class="w-2 h-2 bg-green-400 rounded-full"></div>
-                <span class="text-xs text-gray-500">Logged in as <span class="font-semibold text-gray-700">{{ ucfirst(Auth::user()->role) }}</span></span>
-            </div>
-        </div>
     </aside>
 
     {{-- Mobile overlay --}}
